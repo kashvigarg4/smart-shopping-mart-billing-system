@@ -1,0 +1,527 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, scrolledtext
+from datetime import datetime
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
+PRODUCTS = {
+    "P001": {"name": "Rice (1kg)", "price": 80},
+    "P002": {"name": "Wheat Flour (1kg)", "price": 50},
+    "P003": {"name": "Sugar (1kg)", "price": 45},
+    "P004": {"name": "Tea Powder (250g)", "price": 150},
+    "P005": {"name": "Coffee Powder (200g)", "price": 300},
+    "P006": {"name": "Milk (1L)", "price": 60},
+    "P007": {"name": "Butter (500g)", "price": 250},
+    "P008": {"name": "Bread (400g)", "price": 40},
+    "P009": {"name": "Eggs (12 pcs)", "price": 84},
+    "P010": {"name": "Cooking Oil (1L)", "price": 180},
+    "P011": {"name": "Salt (1kg)", "price": 20},
+    "P012": {"name": "Tomato Sauce (500g)", "price": 90},
+    "P013": {"name": "Biscuits (200g)", "price": 30},
+    "P014": {"name": "Soap (100g)", "price": 35},
+    "P015": {"name": "Toothpaste (150g)", "price": 95},
+    "P016": {"name": "Shampoo (200ml)", "price": 175},
+    "P017": {"name": "Detergent (1kg)", "price": 220},
+    "P018": {"name": "Tissue Box (100 sheets)", "price": 50}
+}
+
+COUPONS = {
+    "FLAT100": {"discount": 100, "min_purchase": 500},
+    "FLAT200": {"discount": 200, "min_purchase": 500}
+}
+
+# Email Configuration - Replace with your Gmail credentials
+SENDER_EMAIL = "ayush.chaudhary2306@gmail.com"  # Replace with your Gmail
+SENDER_PASSWORD = "vhae epbh vcnw riia"  # Replace with your Gmail App Password
+
+class POS_App:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Point of Sale System")
+        self.root.configure(bg="#eceff1")
+        self.root.state('zoomed')
+        
+        self.customer_name = tk.StringVar()
+        self.customer_phone = tk.StringVar()
+        self.customer_email = tk.StringVar()  # New email variable
+        self.coupon_code = tk.StringVar()
+        self.payment_var = tk.StringVar(value="Cash")
+        self.card_holder = tk.StringVar()
+        self.card_number = tk.StringVar()
+        self.card_expiry = tk.StringVar()
+        self.card_cvv = tk.StringVar()
+        self.upi_id = tk.StringVar()
+        
+        self.cart = {}
+        self.discount_amount = 0
+        
+        self.main_frame = tk.Frame(root, bg="#eceff1")
+        self.main_frame.pack(fill="both", expand=True)
+        
+        self.create_billing_screen()
+    
+    def create_billing_screen(self):
+        for widget in self.main_frame.winfo_children():
+            widget.destroy()
+        
+        header = tk.Frame(self.main_frame, bg="#1a237e", height=80)
+        header.pack(fill="x")
+        header.pack_propagate(False)
+        
+        title = tk.Label(header, text="🛒 Point of Sale System", 
+                        font=("Arial", 28, "bold"), bg="#1a237e", fg="white")
+        title.pack(pady=20)
+        
+        content = tk.Frame(self.main_frame, bg="#eceff1")
+        content.pack(fill="both", expand=True, padx=30, pady=20)
+        
+        left_panel = tk.Frame(content, bg="white", relief="solid", borderwidth=1)
+        left_panel.pack(side="left", fill="both", padx=(0, 15))
+        
+        tk.Label(left_panel, text="Customer Information", 
+                font=("Arial", 16, "bold"), bg="#1565c0", fg="white").pack(fill="x", ipady=10)
+        
+        form_frame = tk.Frame(left_panel, bg="white")
+        form_frame.pack(padx=20, pady=20)
+        
+        tk.Label(form_frame, text="Customer Name:", font=("Arial", 12), 
+                bg="white", fg="#263238").grid(row=0, column=0, sticky="w", pady=10)
+        tk.Entry(form_frame, textvariable=self.customer_name, font=("Arial", 12), 
+                width=25, relief="solid", borderwidth=1).grid(row=0, column=1, pady=10, padx=10)
+        
+        tk.Label(form_frame, text="Phone Number:", font=("Arial", 12), 
+                bg="white", fg="#263238").grid(row=1, column=0, sticky="w", pady=10)
+        tk.Entry(form_frame, textvariable=self.customer_phone, font=("Arial", 12), 
+                width=25, relief="solid", borderwidth=1).grid(row=1, column=1, pady=10, padx=10)
+        
+        # New Email Field
+        tk.Label(form_frame, text="Email Address:", font=("Arial", 12), 
+                bg="white", fg="#263238").grid(row=2, column=0, sticky="w", pady=10)
+        tk.Entry(form_frame, textvariable=self.customer_email, font=("Arial", 12), 
+                width=25, relief="solid", borderwidth=1).grid(row=2, column=1, pady=10, padx=10)
+        
+        right_panel = tk.Frame(content, bg="white", relief="solid", borderwidth=1)
+        right_panel.pack(side="left", fill="both", expand=True)
+        
+        tk.Label(right_panel, text="Select Products", 
+                font=("Arial", 16, "bold"), bg="#1565c0", fg="white").pack(fill="x", ipady=10)
+        
+        canvas = tk.Canvas(right_panel, bg="white", highlightthickness=0)
+        scrollbar = tk.Scrollbar(right_panel, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg="white")
+        
+        scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        self.quantity_vars = {}
+        
+        headers = ["Code", "Product Name", "Price (₹)", "Quantity"]
+        for col, header in enumerate(headers):
+            tk.Label(scrollable_frame, text=header, font=("Arial", 11, "bold"), 
+                    bg="#e3f2fd", fg="#1565c0", relief="solid", borderwidth=1,
+                    width=20 if col == 1 else 12).grid(row=0, column=col, sticky="ew", padx=1, pady=1)
+        
+        for idx, (code, details) in enumerate(PRODUCTS.items(), start=1):
+            tk.Label(scrollable_frame, text=code, font=("Arial", 10), 
+                    bg="white", fg="#263238", relief="solid", borderwidth=1,
+                    width=12).grid(row=idx, column=0, sticky="ew", padx=1, pady=1)
+            
+            tk.Label(scrollable_frame, text=details["name"], font=("Arial", 10), 
+                    bg="white", fg="#263238", relief="solid", borderwidth=1, anchor="w",
+                    width=20).grid(row=idx, column=1, sticky="ew", padx=1, pady=1)
+            
+            tk.Label(scrollable_frame, text=f"₹{details['price']}", font=("Arial", 10), 
+                    bg="white", fg="#263238", relief="solid", borderwidth=1,
+                    width=12).grid(row=idx, column=2, sticky="ew", padx=1, pady=1)
+            
+            qty_var = tk.IntVar(value=0)
+            self.quantity_vars[code] = qty_var
+            spinbox = tk.Spinbox(scrollable_frame, from_=0, to=99, textvariable=qty_var,
+                               font=("Arial", 10), width=10, relief="solid", borderwidth=1)
+            spinbox.grid(row=idx, column=3, padx=5, pady=1)
+        
+        canvas.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+        scrollbar.pack(side="right", fill="y")
+        
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        
+        button_frame = tk.Frame(self.main_frame, bg="#eceff1")
+        button_frame.pack(fill="x", padx=30, pady=(0, 20))
+        
+        tk.Button(button_frame, text="Proceed to Checkout", font=("Arial", 14, "bold"),
+                 bg="#000000", fg="white", padx=30, pady=12, relief="flat",
+                 cursor="hand2", command=self.proceed_to_checkout).pack(side="right")
+    
+    def proceed_to_checkout(self):
+        if not self.customer_name.get() or not self.customer_phone.get() or not self.customer_email.get():
+            messagebox.showerror("Error", "Please enter customer name, phone number, and email")
+            return
+        
+        # Basic email validation
+        if "@" not in self.customer_email.get() or "." not in self.customer_email.get():
+            messagebox.showerror("Error", "Please enter a valid email address")
+            return
+        
+        self.cart = {}
+        for code, qty_var in self.quantity_vars.items():
+            qty = qty_var.get()
+            if qty > 0:
+                self.cart[code] = qty
+        
+        if not self.cart:
+            messagebox.showerror("Error", "Please select at least one product")
+            return
+        
+        self.create_checkout_screen()
+    
+    def create_checkout_screen(self):
+        for widget in self.main_frame.winfo_children():
+            widget.destroy()
+        
+        header = tk.Frame(self.main_frame, bg="#1a237e", height=80)
+        header.pack(fill="x")
+        header.pack_propagate(False)
+        
+        title = tk.Label(header, text="🧾 Checkout - Order Summary", 
+                        font=("Arial", 28, "bold"), bg="#1a237e", fg="white")
+        title.pack(pady=20)
+        
+        # Create main scrollable container
+        main_container = tk.Frame(self.main_frame, bg="#eceff1")
+        main_container.pack(fill="both", expand=True, padx=30, pady=20)
+        
+        # Create canvas and scrollbar for entire checkout page
+        main_canvas = tk.Canvas(main_container, bg="#eceff1", highlightthickness=0)
+        main_scrollbar = tk.Scrollbar(main_container, orient="vertical", command=main_canvas.yview)
+        frame = tk.Frame(main_canvas, bg="#eceff1")
+        
+        frame.bind("<Configure>", lambda e: main_canvas.configure(scrollregion=main_canvas.bbox("all")))
+        main_canvas.create_window((0, 0), window=frame, anchor="nw", width=main_canvas.winfo_width())
+        main_canvas.configure(yscrollcommand=main_scrollbar.set)
+        
+        # Bind canvas width to frame width for proper sizing
+        def _configure_canvas(event):
+            main_canvas.itemconfig(main_canvas.find_withtag("all")[0], width=event.width)
+        main_canvas.bind("<Configure>", _configure_canvas)
+        
+        main_canvas.pack(side="left", fill="both", expand=True)
+        main_scrollbar.pack(side="right", fill="y")
+        
+        # Bind mousewheel for scrolling
+        def _on_main_mousewheel(event):
+            main_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        main_canvas.bind_all("<MouseWheel>", _on_main_mousewheel)
+        
+        summary_frame = tk.Frame(frame, bg="white", relief="solid", borderwidth=1)
+        summary_frame.pack(fill="x", pady=(0, 15))
+        
+        tk.Label(summary_frame, text="Order Summary", font=("Arial", 14, "bold"),
+                bg="#1565c0", fg="white").pack(fill="x", ipady=8)
+        
+        table_header = tk.Frame(summary_frame, bg="#e3f2fd")
+        table_header.pack(fill="x", padx=10, pady=(10, 0))
+        
+        tk.Label(table_header, text="Product", font=("Arial", 11, "bold"),
+                bg="#e3f2fd", fg="#1565c0", anchor="w", width=30).pack(side="left", padx=5)
+        tk.Label(table_header, text="Qty", font=("Arial", 11, "bold"),
+                bg="#e3f2fd", fg="#1565c0", width=8).pack(side="left", padx=5)
+        tk.Label(table_header, text="Price", font=("Arial", 11, "bold"),
+                bg="#e3f2fd", fg="#1565c0", width=12).pack(side="left", padx=5)
+        tk.Label(table_header, text="Total", font=("Arial", 11, "bold"),
+                bg="#e3f2fd", fg="#1565c0", width=12).pack(side="left", padx=5)
+        
+        # Items list (no scrollbar - use main page scrollbar)
+        items_frame = tk.Frame(summary_frame, bg="white")
+        items_frame.pack(fill="x", padx=10, pady=5)
+        
+        subtotal = 0
+        for code, qty in self.cart.items():
+            product = PRODUCTS[code]
+            item_total = product["price"] * qty
+            subtotal += item_total
+            
+            item_row = tk.Frame(items_frame, bg="white")
+            item_row.pack(fill="x", pady=2)
+            
+            tk.Label(item_row, text=product["name"], font=("Arial", 10),
+                    bg="white", fg="#263238", anchor="w", width=30).pack(side="left", padx=5)
+            tk.Label(item_row, text=str(qty), font=("Arial", 10),
+                    bg="white", fg="#263238", width=8).pack(side="left", padx=5)
+            tk.Label(item_row, text=f"₹{product['price']}", font=("Arial", 10),
+                    bg="white", fg="#263238", width=12).pack(side="left", padx=5)
+            tk.Label(item_row, text=f"₹{item_total}", font=("Arial", 10),
+                    bg="white", fg="#263238", width=12).pack(side="left", padx=5)
+        
+        price_frame = tk.Frame(frame, bg="white", relief="solid", borderwidth=1)
+        price_frame.pack(fill="x", pady=(0, 15))
+        
+        tk.Label(price_frame, text=f"Subtotal: ₹{subtotal}", font=("Arial", 12),
+                bg="white", fg="#263238", anchor="e").pack(fill="x", padx=20, pady=5)
+        
+        self.discount_label = tk.Label(price_frame, text="Discount: ₹0", font=("Arial", 12),
+                                       bg="white", fg="#2e7d32", anchor="e")
+        self.discount_label.pack(fill="x", padx=20, pady=5)
+        
+        coupon_frame = tk.Frame(frame, bg="white", relief="solid", borderwidth=1)
+        coupon_frame.pack(fill="x", pady=(0, 15))
+        
+        tk.Label(coupon_frame, text="Have a Coupon Code?", font=("Arial", 12, "bold"),
+                bg="white", fg="#263238").pack(side="left", padx=20, pady=10)
+        tk.Entry(coupon_frame, textvariable=self.coupon_code, font=("Arial", 11),
+                width=20, relief="solid", borderwidth=1).pack(side="left", padx=10)
+        tk.Button(coupon_frame, text="Apply", font=("Arial", 11, "bold"),
+                 bg="#1565c0", fg="white", padx=20, pady=5, relief="flat",
+                 cursor="hand2", command=lambda: self.apply_coupon(subtotal)).pack(side="left", padx=10)
+        
+        payment_frame = tk.Frame(frame, bg="white", relief="solid", borderwidth=1)
+        payment_frame.pack(fill="x", pady=(0, 15))
+        
+        tk.Label(payment_frame, text="Payment Mode", font=("Arial", 14, "bold"),
+                bg="#1565c0", fg="white").pack(fill="x", ipady=8)
+        
+        radio_frame = tk.Frame(payment_frame, bg="white")
+        radio_frame.pack(fill="x", padx=20, pady=10)
+        
+        tk.Radiobutton(radio_frame, text="Cash", variable=self.payment_var, value="Cash",
+                      font=("Arial", 11), bg="white", fg="#263238").pack(side="left", padx=20)
+        tk.Radiobutton(radio_frame, text="Card", variable=self.payment_var, value="Card",
+                      font=("Arial", 11), bg="white", fg="#263238").pack(side="left", padx=20)
+        tk.Radiobutton(radio_frame, text="UPI", variable=self.payment_var, value="UPI",
+                      font=("Arial", 11), bg="white", fg="#263238").pack(side="left", padx=20)
+        
+        # Payment details frame (no scrollbar - use main page scrollbar)
+        self.payment_details_frame = tk.Frame(payment_frame, bg="white")
+        self.payment_details_frame.pack(fill="x", padx=20, pady=(0, 10))
+        
+        self.payment_var.trace_add('write', lambda *args: self.update_payment_fields())
+        
+        self.total_label = tk.Label(frame, text=f"Grand Total: ₹{subtotal}", 
+                                    font=("Arial", 16, "bold"), bg="#1a237e", 
+                                    fg="white", pady=15)
+        self.total_label.pack(fill="x", pady=(0, 15))
+        
+        button_frame = tk.Frame(frame, bg="#eceff1")
+        button_frame.pack(fill="x")
+        
+        tk.Button(button_frame, text="← Back", font=("Arial", 12, "bold"),
+                 bg="#616161", fg="white", padx=20, pady=10, relief="flat",
+                 cursor="hand2", command=self.create_billing_screen).pack(side="left")
+        
+        tk.Button(button_frame, text="Generate Bill", font=("Arial", 12, "bold"),
+                 bg="#000000", fg="white", padx=30, pady=10, relief="flat",
+                 cursor="hand2", command=self.generate_bill).pack(side="right")
+    
+    def update_payment_fields(self):
+        for widget in self.payment_details_frame.winfo_children():
+            widget.destroy()
+        
+        payment_mode = self.payment_var.get()
+        
+        if payment_mode == "Card":
+            tk.Label(self.payment_details_frame, text="Card Holder Name:", 
+                    font=("Arial", 11), bg="white", fg="#263238").grid(row=0, column=0, sticky="w", pady=5)
+            tk.Entry(self.payment_details_frame, textvariable=self.card_holder, 
+                    font=("Arial", 11), width=30, relief="solid", borderwidth=1).grid(row=0, column=1, pady=5, padx=10, sticky="w")
+            
+            tk.Label(self.payment_details_frame, text="Card Number:", 
+                    font=("Arial", 11), bg="white", fg="#263238").grid(row=1, column=0, sticky="w", pady=5)
+            tk.Entry(self.payment_details_frame, textvariable=self.card_number, 
+                    font=("Arial", 11), width=30, relief="solid", borderwidth=1).grid(row=1, column=1, pady=5, padx=10, sticky="w")
+            
+            tk.Label(self.payment_details_frame, text="Expiry (MM/YY):", 
+                    font=("Arial", 11), bg="white", fg="#263238").grid(row=2, column=0, sticky="w", pady=5)
+            tk.Entry(self.payment_details_frame, textvariable=self.card_expiry, 
+                    font=("Arial", 11), width=30, relief="solid", borderwidth=1).grid(row=2, column=1, pady=5, padx=10, sticky="w")
+            
+            tk.Label(self.payment_details_frame, text="CVV:", 
+                    font=("Arial", 11), bg="white", fg="#263238").grid(row=3, column=0, sticky="w", pady=5)
+            cvv_entry = tk.Entry(self.payment_details_frame, textvariable=self.card_cvv, 
+                               font=("Arial", 11), width=30, relief="solid", borderwidth=1, show="*")
+            cvv_entry.grid(row=3, column=1, pady=5, padx=10, sticky="w")
+            
+        elif payment_mode == "UPI":
+            tk.Label(self.payment_details_frame, text="UPI ID:", 
+                    font=("Arial", 11), bg="white", fg="#263238").grid(row=0, column=0, sticky="w", pady=5)
+            tk.Entry(self.payment_details_frame, textvariable=self.upi_id, 
+                    font=("Arial", 11), width=30, relief="solid", borderwidth=1).grid(row=0, column=1, pady=5, padx=10, sticky="w")
+    
+    def apply_coupon(self, subtotal):
+        code = self.coupon_code.get().strip().upper()
+        
+        if code in COUPONS:
+            coupon = COUPONS[code]
+            if subtotal >= coupon["min_purchase"]:
+                self.discount_amount = coupon["discount"]
+                self.discount_label.config(text=f"Discount: -₹{self.discount_amount}")
+                new_total = subtotal - self.discount_amount
+                self.total_label.config(text=f"Grand Total: ₹{new_total}")
+                messagebox.showinfo("Success", f"Coupon applied! You saved ₹{self.discount_amount}")
+            else:
+                messagebox.showerror("Error", f"Minimum purchase of ₹{coupon['min_purchase']} required")
+        else:
+            messagebox.showerror("Error", "Invalid coupon code")
+    
+    def send_bill_email(self, bill_content):
+        """Send bill via email"""
+        try:
+            # Create message
+            msg = MIMEMultipart()
+            msg['From'] = SENDER_EMAIL
+            msg['To'] = self.customer_email.get()
+            msg['Subject'] = f"Purchase Bill - {datetime.now().strftime('%d-%m-%Y')}"
+            
+            # Attach bill content
+            msg.attach(MIMEText(bill_content, 'plain'))
+            
+            # Send email
+            with smtplib.SMTP('smtp.gmail.com', 587) as server:
+                server.starttls()
+                server.login(SENDER_EMAIL, SENDER_PASSWORD)
+                server.send_message(msg)
+            
+            messagebox.showinfo("Success", f"Bill sent successfully to {self.customer_email.get()}!")
+            return True
+            
+        except smtplib.SMTPAuthenticationError:
+            messagebox.showerror("Error", "Email authentication failed. Please check your email credentials in the code.")
+            return False
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to send email: {str(e)}")
+            return False
+    
+    def generate_bill(self):
+        payment_mode = self.payment_var.get()
+        
+        if payment_mode == "Card":
+            if not all([self.card_holder.get(), self.card_number.get(), 
+                       self.card_expiry.get(), self.card_cvv.get()]):
+                messagebox.showerror("Error", "Please fill all card details")
+                return
+            
+            if not self.card_number.get().replace(" ", "").isdigit() or \
+               len(self.card_number.get().replace(" ", "")) < 13:
+                messagebox.showerror("Error", "Invalid card number")
+                return
+            
+            expiry = self.card_expiry.get()
+            if "/" not in expiry or len(expiry.split("/")) != 2:
+                messagebox.showerror("Error", "Expiry must be in MM/YY format")
+                return
+            
+            if not self.card_cvv.get().isdigit() or len(self.card_cvv.get()) not in [3, 4]:
+                messagebox.showerror("Error", "Invalid CVV")
+                return
+                
+        elif payment_mode == "UPI":
+            if not self.upi_id.get():
+                messagebox.showerror("Error", "Please enter UPI ID")
+                return
+            
+            if "@" not in self.upi_id.get():
+                messagebox.showerror("Error", "Invalid UPI ID format")
+                return
+        
+        subtotal = sum(PRODUCTS[code]["price"] * qty for code, qty in self.cart.items())
+        grand_total = subtotal - self.discount_amount
+        
+        bill_window = tk.Toplevel(self.root)
+        bill_window.title("Bill")
+        bill_window.geometry("600x700")
+        bill_window.configure(bg="white")
+        
+        bill_text = scrolledtext.ScrolledText(bill_window, font=("Courier", 10), 
+                                             bg="white", fg="#263238", wrap="word")
+        bill_text.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        bill_content = self.format_bill(subtotal, grand_total)
+        bill_text.insert("1.0", bill_content)
+        bill_text.config(state="disabled")
+        
+        btn_frame = tk.Frame(bill_window, bg="white")
+        btn_frame.pack(fill="x", padx=20, pady=(0, 20))
+        
+        # Send Email Button
+        tk.Button(btn_frame, text="📧 Send Email", font=("Arial", 12, "bold"),
+                 bg="#1565c0", fg="white", padx=20, pady=10, relief="flat",
+                 cursor="hand2", 
+                 command=lambda: self.send_bill_email(bill_content)).pack(side="left", padx=5)
+        
+        tk.Button(btn_frame, text="Close", font=("Arial", 12, "bold"),
+                 bg="#616161", fg="white", padx=20, pady=10, relief="flat",
+                 cursor="hand2", command=bill_window.destroy).pack(side="right", padx=5)
+        
+        tk.Button(btn_frame, text="New Transaction", font=("Arial", 12, "bold"),
+                 bg="#000000", fg="white", padx=20, pady=10, relief="flat",
+                 cursor="hand2", command=lambda: [bill_window.destroy(), self.new_transaction()]).pack(side="right", padx=5)
+    
+    def format_bill(self, subtotal, grand_total):
+        bill = "="*60 + "\n"
+        bill += " "*20 + "SALES RECEIPT\n"
+        bill += "="*60 + "\n\n"
+        
+        bill += f"Date: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}\n"
+        bill += f"Customer: {self.customer_name.get()}\n"
+        bill += f"Phone: {self.customer_phone.get()}\n"
+        bill += f"Email: {self.customer_email.get()}\n"
+        bill += "-"*60 + "\n\n"
+        
+        bill += f"{'Product':<30} {'Qty':>6} {'Price':>10} {'Total':>10}\n"
+        bill += "-"*60 + "\n"
+        
+        for code, qty in self.cart.items():
+            product = PRODUCTS[code]
+            item_total = product["price"] * qty
+            bill += f"{product['name']:<30} {qty:>6} {product['price']:>10} {item_total:>10}\n"
+        
+        bill += "-"*60 + "\n"
+        bill += f"{'Subtotal:':<48} ₹{subtotal:>9}\n"
+        
+        if self.discount_amount > 0:
+            bill += f"{'Discount:':<48} -₹{self.discount_amount:>8}\n"
+        
+        bill += "="*60 + "\n"
+        bill += f"{'GRAND TOTAL:':<48} ₹{grand_total:>9}\n"
+        bill += "="*60 + "\n\n"
+        
+        payment_mode = self.payment_var.get()
+        bill += f"Payment Mode: {payment_mode}\n"
+        
+        if payment_mode == "Card":
+            masked_card = "*" * (len(self.card_number.get()) - 4) + self.card_number.get()[-4:]
+            bill += f"Card Holder: {self.card_holder.get()}\n"
+            bill += f"Card Number: {masked_card}\n"
+            bill += f"Expiry: {self.card_expiry.get()}\n"
+        elif payment_mode == "UPI":
+            bill += f"UPI ID: {self.upi_id.get()}\n"
+        
+        bill += "\n" + "="*60 + "\n"
+        bill += " "*18 + "Thank You for Shopping!\n"
+        bill += " "*15 + "Please Visit Again Soon!\n"
+        bill += "="*60 + "\n"
+        
+        return bill
+    
+    def new_transaction(self):
+        self.customer_name.set("")
+        self.customer_phone.set("")
+        self.customer_email.set("")
+        self.coupon_code.set("")
+        self.payment_var.set("Cash")
+        self.card_holder.set("")
+        self.card_number.set("")
+        self.card_expiry.set("")
+        self.card_cvv.set("")
+        self.upi_id.set("")
+        self.cart = {}
+        self.discount_amount = 0
+        
+        self.create_billing_screen()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = POS_App(root)
+    root.mainloop()
