@@ -32,8 +32,9 @@ COUPONS = {
 }
 
 # Email Configuration - Replace with your Gmail credentials
-SENDER_EMAIL = "ayush.chaudhary2306@gmail.com"  # Replace with your Gmail
-SENDER_PASSWORD = "vhae epbh vcnw riia"  # Replace with your Gmail App Password
+SENDER_EMAIL = "smartshoppingbill@gmail.com"  # Replace with your Gmail
+# SENDER_PASSWORD = "vhae epbh vcnw riia"  # Replace with your Gmail App Password
+SENDER_PASSWORD = "rkmc feil nytb zndp"  # Replace with your Gmail App Password
 
 class POS_App:
     def __init__(self, root):
